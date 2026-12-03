@@ -85,7 +85,8 @@ their programs still running, returning the keyboard to the pane underneath.
   - Reset (raised, `input` outline) and Apply (solid primary), 26px tall with
     12px side padding, at either end of the last row.
 - **Optional button**, for a personal layout's status bar: a 32px block on
-  `chrome` with the status bar's top border, holding a 26×22 rounded button
+  `chrome` with the status bar's top border (none with `"bare": true` in its
+  props, for a row in Herdr 0.1.19's look), holding a 26×22 rounded button
   (as wide as the status bar's other 26px buttons) with the 14px float icon
   (two stacked windows: the back one's outline stops short of the front one)
   in `muted`. Resting the pointer on it for 1000 ms shows the label

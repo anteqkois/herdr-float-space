@@ -866,7 +866,9 @@ export default class FloatSpace extends View {
       .on_mouse_down("left", stop).on_click(() => act("toggle"))
       .child(icon);
     // The label waits 1000 ms like the status bar's other buttons; .tooltip() is fixed at 500.
-    return h_flex().size_full().items_center().justify_center().bg(t.chrome).border_t(1).border_color(t.border)
+    // bare: no top border, for a row in Herdr 0.1.19's look (no lines between rows).
+    return h_flex().size_full().items_center().justify_center().bg(t.chrome)
+      .when(this.copyProps?.bare !== true, el => el.border_t(1).border_color(t.border))
       .child(HoverCard.new("float-space-launcher-hover").anchor("bottom_center").open_delay(1000).trigger(button)
         .content(hoverLabel(t, "Float Space · Ctrl+Shift+Space").mb(6)));
   }

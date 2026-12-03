@@ -125,6 +125,10 @@ and keeps the toasts and sounds coming while Float Space is hidden.
 }
 ```
 
+The button draws the old status bar's top border. In a row of Herdr
+0.1.19's look, which has no lines between rows, add `"bare": true` to its
+`props` to leave the border out.
+
 ## State and terminal ownership
 
 Tabs, the selected tab and the window size are saved under the shared key

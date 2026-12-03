@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- The status-bar button takes `"bare": true` in its props to leave out the
+  old status bar's top border, for a row in Herdr 0.1.19's look.
+
 - Pause the 150 ms native-focus check while the Herdr window is hidden
   (`window()?.visible === false`), dimming the border immediately, and guard
   `window()` when null (`herdr-app check` / Herdr 0.1.18).
