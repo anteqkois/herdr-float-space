@@ -4,7 +4,7 @@ import { appHome, home, hc, exec, checking, focused, spaces, panes, terminals, s
 import { STATE_KEY, DEFAULT_SIZE, MIN_SIZE, MAX_SIZE, PRESETS, sameSize, readState, ownedTerminals, tabName, tabProgram, liveStatus, agentAlerts, unseenFinishes, tabStatus, startFolder } from "./model.js";
 import { MAX_NOTES, NOTE_COLORS, notesPath, parseNotes, serializeNotes, firstNotes, adoptLegacy, activeNote, nextNoteName, addNote, renameNote, removeNote, selectNote, setNoteText, setNoteColor, noteColor } from "./notes.js";
 import { FloatController } from "./controller.js";
-import { imagesDir, pickImageType, imageName, staleImages } from "./images.js";
+import { imagesDir, pickImageType, imageName, staleImages, imageToken, imageContent } from "./images.js";
 
 const WINDOW = "__herdr_float_space_window_v1";
 const FOCUS_KEY = "float-space.focus.v1";
@@ -172,6 +172,20 @@ async function pasteImage() {
   const saved = await clipboard(["save", kind.type, dir, path]);
   if (saved.code !== 0) throw new Error(`Could not save the image: ${saved.stderr.trim() || `exit ${saved.code}`}`);
   return path;
+}
+
+// A note's text for its editor, with pasted images' paths as tokens.
+function noteContent(text) {
+  return imageContent(text, imagesDir(appHome()));
+}
+
+// Opens a file the way Herdr opens a terminal's file link, without waiting
+// for the program that shows it.
+async function openFile(path) {
+  const opener = process.platform === "darwin" ? "open" : "xdg-open";
+  const result = await exec("sh", ["-c", `[ -e "$1" ] || { echo "$1 no longer exists" >&2; exit 1; }
+${opener} "$1" >/dev/null 2>&1 &`, "float-space-open", path]);
+  if (result.code !== 0) throw new Error(result.stderr.trim() || `Could not open ${path}`);
 }
 
 // Deletes pasted images no note mentions once they are a week old. At most
@@ -460,6 +474,8 @@ export default class FloatSpace extends View {
       this.shownText = note?.text ?? "";
       memory.focus = false;
       this.notes = TextareaState.new({ value: this.shownText, placeholder: "Notes shared across your spaces…" });
+      const content = noteContent(this.shownText);
+      if (content.tokens.length) this.notes.set_value(content);
       // Auto grow pinned at 10 rows keeps the old size (at least 10 rows,
       // filling the window) but scrolls the way a terminal does. The plain
       // mode, once 24 rows fit, keeps the caret 3 rows above the bottom and
@@ -470,6 +486,7 @@ export default class FloatSpace extends View {
       // Save once typing pauses, and when the editor loses the keyboard or
       // closes (switching tabs, hiding, reloading).
       this.notes.on("change", (_e, cx) => {
+        this.tokenizeImages();
         this.pendingSave?.cancel();
         this.pendingSave = cx.timer.after(400, () => this.saveNote());
       });
@@ -481,7 +498,7 @@ export default class FloatSpace extends View {
           try {
             const path = await pasteImage();
             if (!path || this.closed || this.noteId !== id) return;
-            this.notes.replace(path);
+            this.notes.replace_with_token(imageToken(path));
             this.saveNote();
           } catch (error) {
             notify({ title: "Float Space", body: String(error?.message ?? error), level: "error" });
@@ -591,6 +608,20 @@ export default class FloatSpace extends View {
   // Shows the note the menu picked, saving what was typed into the one left,
   // or a note's text again after it changed outside Float Space. The editor
   // takes the keyboard only when the menu asked for it.
+  // A pasted image's path that came back as plain text (cut and pasted,
+  // undone) becomes a token again, keeping the caret and selection.
+  tokenizeImages() {
+    try {
+      const content = this.notes.content();
+      const have = new Set(content.tokens.map(span => `${span.range.start}:${span.range.end}`));
+      const missing = noteContent(content.text).tokens.filter(span => !have.has(`${span.range.start}:${span.range.end}`));
+      if (!missing.length) return;
+      const selection = this.notes.selected_range();
+      for (const span of missing.reverse()) this.notes.replace_range_with_token(span.range, span.token);
+      this.notes.set_selected_range(selection);
+    } catch {}
+  }
+
   // What every note says, with this editor's unsaved text.
   cleanImages() {
     const doc = notesMemory().doc;
@@ -606,10 +637,10 @@ export default class FloatSpace extends View {
       if (this.pendingSave) this.saveNote();
       this.noteId = note.id;
       this.shownText = note.text;
-      this.notes.set_value(note.text);
+      this.notes.set_value(noteContent(note.text));
     } else if (!this.pendingSave && note.text !== this.shownText) {
       this.shownText = note.text;
-      this.notes.set_value(note.text);
+      this.notes.set_value(noteContent(note.text));
     }
     if (memory.focus) {
       memory.focus = false;
@@ -1085,7 +1116,14 @@ export default class FloatSpace extends View {
     }
     return surface
       .child(Textarea.new(this.notes).flex_1().min_h(0).w_full().px(16).py(14).bg(paper.background).text_color(paper.foreground)
-        .font_family(look.font_family ?? "JetBrains Mono").text_size(look.font_size ?? 14));
+        .font_family(look.font_family ?? "JetBrains Mono").text_size(look.font_size ?? 14)
+        // Pasted images: underlined like a link; Ctrl+click opens the file.
+        // A token draws over the editor's selection, so it shows its own.
+        .token((token, cx) => div().underline().when(token.selected, el => el.bg(cx.theme().colors.selection)).child(token.token.label))
+        .on_token_click((event, _cx) => {
+          if (!event.modifiers.control && !event.modifiers.platform) return;
+          openFile(event.token.text).catch(error => notify({ title: "Float Space", body: String(error?.message ?? error), level: "error" }));
+        }));
   }
 
   renderSize() {

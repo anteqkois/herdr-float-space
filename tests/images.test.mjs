@@ -1,6 +1,23 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { IMAGE_MAX_AGE, imagesDir, pickImageType, imageName, imageTime, staleImages } from "../mods/float-space/images.js";
+import { IMAGE_MAX_AGE, imagesDir, pickImageType, imageName, imageTime, staleImages, imageToken, imageContent } from "../mods/float-space/images.js";
+
+test("imageToken keeps the path as text and shows the file name", () => {
+  assert.deepEqual(imageToken("/a/images/paste-20250601-142233-007-iiii.png"),
+    { id: "/a/images/paste-20250601-142233-007-iiii.png", text: "/a/images/paste-20250601-142233-007-iiii.png", label: "paste-20250601-142233-007-iiii.png" });
+});
+
+test("imageContent turns only pasted image paths in the folder into tokens", () => {
+  const dir = "/h/.config/herdr-app/data/float-space/images";
+  const one = `${dir}/paste-20250601-142233-007-iiii.png`;
+  const two = `${dir}/paste-20250602-000000-000-ab12.jpg`;
+  const text = `ảnh: ${one}\n${two} và /tmp/paste-20250601-142233-007-iiii.png, ${dir}/mine.png ${one}x`;
+  const { text: same, tokens } = imageContent(text, dir);
+  assert.equal(same, text);
+  assert.deepEqual(tokens.map(span => text.slice(span.range.start, span.range.end)), [one, two]);
+  assert.deepEqual(tokens.map(span => span.token), [imageToken(one), imageToken(two)]);
+  assert.deepEqual(imageContent("no images", dir), { text: "no images", tokens: [] });
+});
 
 test("images live in the mod's data folder", () => {
   assert.equal(imagesDir("/home/u/.config/herdr-app"), "/home/u/.config/herdr-app/data/float-space/images");

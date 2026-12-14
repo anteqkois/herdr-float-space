@@ -48,6 +48,25 @@ export function imageTime(name) {
   return Number.isFinite(time) ? time : null;
 }
 
+// A pasted image's path as one inline token: the note's text keeps the path,
+// the editor shows the file name, and Ctrl+click opens it.
+export function imageToken(path) {
+  return { id: path, text: path, label: path.slice(path.lastIndexOf("/") + 1) };
+}
+
+// The editor content for a note's text: each path of an image pasted into
+// `dir` becomes a token again. Ranges are UTF-16 offsets, as in JS strings.
+export function imageContent(text, dir) {
+  const escaped = dir.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const pattern = new RegExp(`${escaped}/paste-\\d{8}-\\d{6}-\\d{3}-[0-9a-z]{4}\\.(?:png|jpg|webp|gif|bmp)(?![\\w.-])`, "g");
+  const tokens = [];
+  for (const match of text.matchAll(pattern)) {
+    if (imageTime(match[0].slice(dir.length + 1)) === null) continue;
+    tokens.push({ range: { start: match.index, end: match.index + match[0].length }, token: imageToken(match[0]) });
+  }
+  return { text, tokens };
+}
+
 // The pasted images to delete: older than maxAge and named in no note. A note
 // keeps an image while its file name appears anywhere in the note's text.
 export function staleImages(names, texts, now, maxAge = IMAGE_MAX_AGE) {
