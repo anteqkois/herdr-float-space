@@ -70,6 +70,9 @@ export function readState(value) {
     // version kept here rides along untouched until it has been moved there.
     ...(typeof value?.notes === "string" && value.notes !== "" ? { notes: value.notes } : {}),
     page: value?.page === "notes" ? "notes" : "terminal",
+    // Each note gets a tab of its own in the header instead of one Notes tab
+    // with a menu.
+    noteTabs: value?.noteTabs === true,
     size,
     custom: readCustom(value, size),
     sequence: Math.max(tabs.length, Number.isSafeInteger(value?.sequence) ? value.sequence : 0),

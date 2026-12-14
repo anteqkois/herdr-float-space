@@ -54,6 +54,11 @@ again and you're back where you were. Your layout stays as it is.
   (pencil) or delete (×) notes. ↑/↓ and Enter work there too. A note with text asks before it
   goes; the last note can't be deleted. Notes save once you pause typing,
   and when you switch notes or tabs or hide the window.
+- **Each note as a tab**: the last row of the notes list puts every note in
+  a tab of its own, ahead of the terminal tabs, so one click or
+  **Ctrl+Tab** / **Ctrl+Shift+Tab** reaches any note. The shown note's tab
+  keeps the chevron for the list, where the same row goes back to one
+  Notes tab. **Ctrl+Shift+N** opens the note shown last.
 - **Note colors**: the dot on a note's row shows its colors, sticky-note
   style: white, black, red, orange, yellow, green, blue or pink, or
   **Theme** (the first, a ring) to follow Herdr's theme again. ←/→ and Enter

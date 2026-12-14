@@ -905,3 +905,50 @@ test("the close key in Notes or a hidden Float never ends a terminal", async () 
   assert.deepEqual(data.killed, []);
   assert.equal(controller.overlay, null);
 });
+
+test("with a tab per note, keyboard navigation stops at each note, then the terminals", async () => {
+  const { controller, host, data } = fixture();
+  const notes = { ids: ["n1", "n2", "n3"], active: "n2" };
+  host.notes = () => notes;
+  host.showNote = id => { if (!notes.ids.includes(id)) return false; notes.active = id; return true; };
+  await controller.handle("show", host);
+  const terminal = data.state.active;
+  await controller.handle("note-tabs", host);
+  assert.equal(data.state.noteTabs, true);
+  await controller.handle("next", host);
+  assert.equal(data.state.page, "notes");
+  assert.equal(notes.active, "n1");
+  await controller.handle("next", host);
+  assert.equal(notes.active, "n2");
+  const mounts = data.opened.length;
+  await controller.handle("next", host);
+  assert.equal(notes.active, "n3");
+  assert.equal(data.opened.length, mounts, "switching notes keeps the Notes window");
+  await controller.handle("next", host);
+  assert.equal(data.state.page, "terminal");
+  assert.equal(data.state.active, terminal);
+  await controller.handle("prev", host);
+  assert.equal(data.state.page, "notes");
+  assert.equal(notes.active, "n3");
+  await controller.handle("note-tabs", host);
+  assert.equal(data.state.noteTabs, false);
+  await controller.handle("next", host);
+  assert.equal(data.state.page, "terminal");
+  assert.equal(notes.active, "n3");
+});
+
+test("a note tab shows that note, and an unknown note changes nothing", async () => {
+  const { controller, host, data } = fixture();
+  const shown = [];
+  host.showNote = id => id === "n4" && shown.push(id) > 0;
+  await controller.handle("show", host);
+  const before = structuredClone(data.state);
+  await controller.handle("note-n9", host);
+  assert.deepEqual(data.state, before);
+  await controller.handle("note-n4", host);
+  assert.deepEqual(shown, ["n4"]);
+  assert.equal(data.state.page, "notes");
+  assert.equal(readState(data.state).noteTabs, false);
+  assert.equal(readState({ noteTabs: true }).noteTabs, true);
+  assert.equal(readState({ noteTabs: "yes" }).noteTabs, false);
+});

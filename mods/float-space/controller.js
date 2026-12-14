@@ -196,10 +196,19 @@ export class FloatController {
       if (!this.overlay) return;
       const live = host.liveOwned?.();
       const state = live?.length ? this.save(host, reconcile(this.state(host), live)) : await this.refresh(host);
-      const pages = ["notes", ...state.tabs.map(tab => tab.address)];
-      const index = state.page === "notes" ? 0 : Math.max(0, pages.indexOf(state.active));
+      // With a tab per note, each note is a stop of its own.
+      const notes = state.noteTabs ? host.notes?.() : null;
+      const pages = [...(notes ? notes.ids.map(id => `note-${id}`) : ["notes"]), ...state.tabs.map(tab => tab.address)];
+      const index = state.page !== "notes" ? Math.max(0, pages.indexOf(state.active))
+        : notes ? Math.max(0, notes.ids.indexOf(notes.active)) : 0;
       const next = pages[(index + (command === "next" ? 1 : pages.length - 1)) % pages.length];
-      await this.handle(next === "notes" ? "notes" : `select-${next}`, host);
+      await this.handle(next.startsWith("note") ? next : `select-${next}`, host);
+    } else if (/^note-n[1-9][0-9]*$/.test(command)) {
+      // A note's own tab: that note, shown with the keyboard in it.
+      if (!host.showNote?.(command.slice(5))) return;
+      await this.handle("notes", host);
+    } else if (command === "note-tabs") {
+      this.patch(host, { noteTabs: !this.state(host).noteTabs });
     } else if (/^resize-\d+-\d+$/.test(command)) {
       const [width, height] = command.slice(7).split("-").map(value => Number(value) / 100);
       const state = this.state(host);

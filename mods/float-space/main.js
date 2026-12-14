@@ -37,6 +37,20 @@ function host() {
     open: spec => openOverlay(spec),
     close: id => closeOverlay(id),
     focusPane: pane => run("pane.focus", { pane }),
+    // The notes, for a tab per note: their ids in order and the shown one.
+    notes: () => {
+      const doc = notesMemory().doc;
+      return doc ? { ids: doc.notes.map(note => note.id), active: doc.active } : null;
+    },
+    // Makes a note the shown one; its editor takes the keyboard.
+    showNote: id => {
+      const memory = notesMemory();
+      if (!memory.doc?.notes.some(note => note.id === id)) return false;
+      memory.focus = true;
+      changeNotes(doc => selectNote(doc, id));
+      notesChanged();
+      return true;
+    },
   };
 }
 
@@ -602,6 +616,27 @@ export default class FloatSpace extends View {
       .tooltip("Notes shared across your spaces · Ctrl+Shift+N");
   }
 
+  // The Notes tab's look, as a tab per note: each with its name and color
+  // square, the shown one (or the one Notes opens on) with the chevron.
+  // Pressing the shown note's tab opens the menu, as the Notes tab does.
+  noteTabs(shown, doc) {
+    const t = theme();
+    return doc.notes.map(note => {
+      const current = note.id === doc.active;
+      const active = shown && current;
+      const color = noteColor(note);
+      const swatch = color ? div().size(8).flex_none().rounded(2).border_1().border_color("#00000033").bg(color.background) : null;
+      const chevron = current ? div().id("float-notes-menu-button").flex_none().text_color(t.dim).hover(s => s.text_color(t.foreground))
+        .tooltip(`Manage notes (up to ${MAX_NOTES})`).accessibility_label("Manage notes")
+        .on_click((_e, cx) => { cx.stop_propagation(); this.toggleNotesMenu(); })
+        .child(svg("mods/float-space/chevron.svg").size(12)) : null;
+      return this.tab(`float-note-tab-${note.id}`, svg("mods/float-space/notes.svg").size(14).flex_none().text_color(active ? t.foreground : t.muted),
+        note.name, active, () => active ? this.toggleNotesMenu() : act(`note-${note.id}`), [swatch, chevron].filter(Boolean),
+        current ? event => this.pressNotesMenu(event) : null)
+        .tooltip(note.name);
+    });
+  }
+
   // As with the size popup, a press finds out whether the menu was open. The
   // menu opens under the tab, at its left edge.
   pressNotesMenu(event) {
@@ -739,12 +774,13 @@ export default class FloatSpace extends View {
       cx.notify();
       return;
     }
-    const rows = doc.notes.length + (doc.notes.length < MAX_NOTES ? 1 : 0);
+    const rows = doc.notes.length + (doc.notes.length < MAX_NOTES ? 1 : 0) + 1;
     if (event.key === "down") this.cursor = this.cursor === null ? 0 : (this.cursor + 1) % rows;
     else if (event.key === "up") this.cursor = this.cursor === null ? rows - 1 : (this.cursor + rows - 1) % rows;
     else if (event.key === "enter" && this.cursor !== null) {
       if (this.cursor < doc.notes.length) this.showNote(current => selectNote(current, doc.notes[this.cursor].id));
-      else this.startEdit(null);
+      else if (this.cursor < rows - 1) this.startEdit(null);
+      else this.toggleNoteTabs();
     } else if (event.key === "escape") {
       closeOverlay(this.copyProps.overlay);
       return;
@@ -833,6 +869,25 @@ export default class FloatSpace extends View {
       .child(div().text_size(11).text_color(t.dim).child(`${doc.notes.length} of ${MAX_NOTES}`));
   }
 
+  // The header's layout switches, so the menu closes.
+  toggleNoteTabs() {
+    act("note-tabs");
+    closeOverlay(this.copyProps.overlay);
+  }
+
+  // A check, as on the shown note, while each note has a tab of its own.
+  noteTabsRow(doc) {
+    const t = theme();
+    const on = readState(shared(STATE_KEY)).noteTabs;
+    const index = doc.notes.length + (doc.notes.length < MAX_NOTES ? 1 : 0);
+    return h_flex().id("float-note-tabs").h(31).px(9).gap(9).flex_none().items_center().rounded(7).cursor_pointer()
+      .when(this.cursor === index, el => el.bg(t.selected)).hover(s => s.bg(t.hover))
+      .accessibility_label(on ? "Show notes in one tab" : "Show each note as a tab")
+      .on_click(() => this.toggleNoteTabs())
+      .child(on ? svg("mods/float-space/check.svg").size(14).flex_none() : div().size(14).flex_none())
+      .child(div().flex_1().child("Each note as a tab"));
+  }
+
   // Herdr's menus: popover fill, 5px padding, 31px rows with 7px corners.
   renderNotesMenu() {
     const t = theme();
@@ -844,7 +899,8 @@ export default class FloatSpace extends View {
     return menu
       .children(doc.notes.map((note, index) => this.noteRow(note, index, doc)))
       .child(div().h(1).mx(4).my(5).flex_none().bg(t.border))
-      .child(this.newNoteRow(doc));
+      .child(this.newNoteRow(doc))
+      .child(this.noteTabsRow(doc));
   }
 
   renderLauncher() {
@@ -899,16 +955,21 @@ export default class FloatSpace extends View {
         ].filter(Boolean));
     });
     // Notes can't be closed, so it leads the header where a title would be; the
-    // terminal tabs follow. Free strip space drags the window. The outer edge is
-    // the top of the window's border; the line under the tabs stays neutral.
+    // terminal tabs follow. With a tab per note, the notes lead the same
+    // scrolling strip, so five of them still fit a small window. Free strip
+    // space drags the window. The outer edge is the top of the window's
+    // border; the line under the tabs stays neutral.
+    const doc = notesMemory().doc;
+    const split = state.noteTabs && Boolean(doc);
+    const divider = () => div().w(1).h(14).flex_none().bg(t.border);
+    const strip = split ? [...this.noteTabs(notes, doc), ...(tabs.length ? [divider(), ...tabs] : [])] : tabs;
     return v_flex().id("float-space-bar").track_focus(this.handle)
       .on_mouse_down("left", () => this.handle.focus())
       .size_full().bg(t.background).border_t(1).border_l(1).border_r(1).rounded_t(10).border_color(ring)
       .child(h_flex().flex_1().min_h(0).px(6).gap(6).items_center().border_b(1).border_color(t.border)
       .text_color(t.foreground).text_size(12)
-      .child(this.notesTab(notes))
-      .when(tabs.length > 0, el => el.child(div().w(1).h(14).flex_none().bg(t.border)))
-      .child(h_flex().id("float-terminal-tabs").flex_1().h_full().min_w(0).items_center().gap(2).overflow_x_scrollbar().children(tabs))
+      .when(!split, el => el.child(this.notesTab(notes)).when(tabs.length > 0, row => row.child(divider())))
+      .child(h_flex().id("float-terminal-tabs").flex_1().h_full().min_w(0).items_center().gap(2).overflow_x_scrollbar().children(strip))
       .child(this.iconButton("float-new-terminal", "plus", "New terminal · Ctrl+Shift+T", () => act("new")))
       .child(this.iconButton("float-size", "size", "Window size", () => this.toggleSize(), () => this.pressSize()))
       .child(this.iconButton("float-hide", "hide", "Hide · Ctrl+Shift+Space", () => act("hide"))));
