@@ -1,9 +1,10 @@
 import { View, div, svg, image } from "gpui-kit";
 import { HoverCard, h_flex, v_flex, TextareaState, Textarea, InputState, Input, SliderState, Slider, SliderTrack, SliderIndicator, SliderThumb } from "gpui-base";
-import { appHome, home, hc, focused, spaces, panes, terminals, shared, setShared, settings, props, theme, run, openOverlay, closeOverlay, notify, playSound, nextCommand, readTextFile, writeTextFile, window as app } from "herdr";
+import { appHome, home, hc, exec, checking, focused, spaces, panes, terminals, shared, setShared, settings, props, theme, run, openOverlay, closeOverlay, notify, playSound, nextCommand, readTextFile, writeTextFile, window as app } from "herdr";
 import { STATE_KEY, DEFAULT_SIZE, MIN_SIZE, MAX_SIZE, PRESETS, sameSize, readState, ownedTerminals, tabName, tabProgram, liveStatus, agentAlerts, unseenFinishes, tabStatus, startFolder } from "./model.js";
 import { MAX_NOTES, NOTE_COLORS, notesPath, parseNotes, serializeNotes, firstNotes, adoptLegacy, activeNote, nextNoteName, addNote, renameNote, removeNote, selectNote, setNoteText, setNoteColor, noteColor } from "./notes.js";
 import { FloatController } from "./controller.js";
+import { imagesDir, pickImageType, imageName, staleImages } from "./images.js";
 
 const WINDOW = "__herdr_float_space_window_v1";
 const FOCUS_KEY = "float-space.focus.v1";
@@ -132,6 +133,60 @@ function notesProblem(body, level) {
   if (Date.now() - memory.warned < 10000) return;
   memory.warned = Date.now();
   notify({ title: "Float Space", body, level });
+}
+
+// Reads the clipboard's image with wl-paste (Wayland) or xclip (X11). "list"
+// prints its types; "save TYPE DIR FILE" writes that type to FILE, and leaves
+// no file behind when it fails or comes out empty.
+const CLIPBOARD = `
+if [ -n "$WAYLAND_DISPLAY" ] && command -v wl-paste >/dev/null 2>&1; then
+  [ "$1" = list ] && exec wl-paste --list-types
+  mkdir -p "$3" && wl-paste --type "$2" > "$4"
+elif [ -n "$DISPLAY" ] && command -v xclip >/dev/null 2>&1; then
+  [ "$1" = list ] && exec xclip -selection clipboard -t TARGETS -o
+  mkdir -p "$3" && xclip -selection clipboard -t "$2" -o > "$4"
+else
+  echo "Pasting an image needs wl-paste (Wayland) or xclip (X11)" >&2
+  exit 127
+fi
+status=$?
+if [ "$status" -ne 0 ] || [ ! -s "$4" ]; then
+  rm -f -- "$4"
+  [ "$status" -ne 0 ] || echo "The clipboard image is empty" >&2
+  exit 1
+fi`;
+
+function clipboard(args) {
+  return exec("sh", ["-c", CLIPBOARD, "float-space-clipboard", ...args]);
+}
+
+// Saves the clipboard's image under the mod's data folder and gives its
+// absolute path; null when the clipboard holds no image.
+async function pasteImage() {
+  const listed = await clipboard(["list"]);
+  if (listed.code !== 0) throw new Error(listed.stderr.trim() || "Could not read the clipboard");
+  const kind = pickImageType(listed.stdout);
+  if (!kind) return null;
+  const dir = imagesDir(appHome());
+  const path = `${dir}/${imageName(new Date(), kind.ext)}`;
+  const saved = await clipboard(["save", kind.type, dir, path]);
+  if (saved.code !== 0) throw new Error(`Could not save the image: ${saved.stderr.trim() || `exit ${saved.code}`}`);
+  return path;
+}
+
+// Deletes pasted images no note mentions once they are a week old. At most
+// once every 10 minutes; a failure waits for the next time.
+async function cleanImages(texts) {
+  const memory = globalThis.__herdr_float_space_images_v1 ??= { at: 0 };
+  if (checking() || Date.now() - memory.at < 600000) return;
+  memory.at = Date.now();
+  const dir = imagesDir(appHome());
+  try {
+    const listed = await exec("ls", ["-1A", "--", dir]);
+    if (listed.code !== 0) return;
+    const stale = staleImages(listed.stdout.split("\n").filter(Boolean), texts, Date.now());
+    if (stale.length) await exec("rm", ["-f", "--", ...stale.map(name => `${dir}/${name}`)]);
+  } catch {}
 }
 
 // The header, Notes and the menu each wait on this in a task of their own,
@@ -418,6 +473,21 @@ export default class FloatSpace extends View {
         this.pendingSave?.cancel();
         this.pendingSave = cx.timer.after(400, () => this.saveNote());
       });
+      // A paste with no text: the clipboard may hold an image. Its file's
+      // path goes where the caret is, in the note the paste was made in.
+      this.notes.on("paste_other", (_e, cx) => {
+        const id = this.noteId;
+        cx.spawn(async () => {
+          try {
+            const path = await pasteImage();
+            if (!path || this.closed || this.noteId !== id) return;
+            this.notes.replace(path);
+            this.saveNote();
+          } catch (error) {
+            notify({ title: "Float Space", body: String(error?.message ?? error), level: "error" });
+          }
+        });
+      });
       this.notes.on("focus", () => { windowShared().notesFocused = true; showFocus(Boolean(app()?.active)); });
       this.notes.on("blur", () => {
         windowShared().notesFocused = false;
@@ -427,7 +497,7 @@ export default class FloatSpace extends View {
       followsNotes(cx, cx => this.followNote(cx));
       if (note) {
         cx.timer.after(0, () => this.notes.focus());
-        refreshNotes();
+        refreshNotes().then(() => this.cleanImages());
       } else {
         // The first opening in this app run reads the file before it shows,
         // and tries again every 2 s while the file can't be read.
@@ -439,6 +509,7 @@ export default class FloatSpace extends View {
           this.followNote(cx);
           cx.notify();
           cx.timer.after(0, () => this.notes.focus());
+          this.cleanImages();
         });
       }
     } else if (this.role === "bar") {
@@ -520,6 +591,13 @@ export default class FloatSpace extends View {
   // Shows the note the menu picked, saving what was typed into the one left,
   // or a note's text again after it changed outside Float Space. The editor
   // takes the keyboard only when the menu asked for it.
+  // What every note says, with this editor's unsaved text.
+  cleanImages() {
+    const doc = notesMemory().doc;
+    if (!doc || this.closed) return;
+    cleanImages([...doc.notes.map(note => note.text), this.notes.value()]);
+  }
+
   followNote(cx) {
     const memory = notesMemory();
     if (!memory.doc) return;
@@ -540,6 +618,7 @@ export default class FloatSpace extends View {
   }
 
   async close() {
+    this.closed = true;
     if (this.toast) closeOverlay(this.toast);
     if (this.role === "notes") {
       windowShared().notesFocused = false;

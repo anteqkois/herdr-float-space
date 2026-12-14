@@ -16,7 +16,7 @@ from datetime import datetime, timezone
 ROOT = Path(__file__).resolve().parents[1]
 MOD_NAME = "float-space"
 MARKER = ".float-space-install.json"
-FILES = ("main.js", "controller.js", "model.js", "notes.js", "mod.json", "float.svg", "plus.svg", "notes.svg", "size.svg", "hide.svg", "spinner.svg", "close.svg", "chevron.svg", "check.svg", "rename.svg")
+FILES = ("main.js", "controller.js", "model.js", "notes.js", "images.js", "mod.json", "float.svg", "plus.svg", "notes.svg", "size.svg", "hide.svg", "spinner.svg", "close.svg", "chevron.svg", "check.svg", "rename.svg")
 MOD_FILES = {MOD_NAME: FILES, **{f"float-space-{route}": ("main.js", "mod.json")
                              for route in ("new", "next", "prev", "notes", "close")}}
 GENERATED = {"gpui-kit.d.ts", "jsconfig.json"}
