@@ -162,3 +162,10 @@ export function adoptLegacy(doc, legacy) {
   const added = addNote(doc, name);
   return { doc: setNoteText({ ...added, active: doc.active }, added.active, legacy), kept: true };
 }
+
+// The caret to put back in a note: the range saved with it, or null when the
+// note's text has changed since, so a stored range never points past the text.
+export function savedCaret(carets, id, text) {
+  const saved = carets?.[id];
+  return saved && saved.text === text ? saved.range : null;
+}

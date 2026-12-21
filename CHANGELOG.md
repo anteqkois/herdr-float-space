@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Notes reopen at the caret you left: switching notes, hiding the window or
+  reloading the mod no longer sends the caret to the start of the note. The
+  caret is put back only when the note's text is unchanged.
+
 - The status-bar button takes `"bare": true` in its props to leave out the
   old status bar's top border, for a row in Herdr 0.1.19's look.
 

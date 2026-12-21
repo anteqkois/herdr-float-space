@@ -2,7 +2,7 @@ import { View, div, svg, image } from "gpui-kit";
 import { HoverCard, h_flex, v_flex, TextareaState, Textarea, InputState, Input, SliderState, Slider, SliderTrack, SliderIndicator, SliderThumb } from "gpui-base";
 import { appHome, home, hc, exec, checking, focused, spaces, panes, terminals, shared, setShared, settings, props, theme, run, openOverlay, closeOverlay, notify, playSound, nextCommand, readTextFile, writeTextFile, window as app } from "herdr";
 import { STATE_KEY, DEFAULT_SIZE, MIN_SIZE, MAX_SIZE, PRESETS, sameSize, readState, ownedTerminals, tabName, tabProgram, liveStatus, agentAlerts, unseenFinishes, tabStatus, startFolder } from "./model.js";
-import { MAX_NOTES, NOTE_COLORS, notesPath, parseNotes, serializeNotes, firstNotes, adoptLegacy, activeNote, nextNoteName, addNote, renameNote, removeNote, selectNote, setNoteText, setNoteColor, noteColor } from "./notes.js";
+import { MAX_NOTES, NOTE_COLORS, notesPath, parseNotes, serializeNotes, firstNotes, adoptLegacy, activeNote, nextNoteName, addNote, renameNote, removeNote, selectNote, setNoteText, setNoteColor, noteColor, savedCaret } from "./notes.js";
 import { FloatController } from "./controller.js";
 import { imagesDir, pickImageType, imageName, staleImages, imageToken, imageContent } from "./images.js";
 
@@ -483,9 +483,12 @@ export default class FloatSpace extends View {
       // rows too high for a frame, then dropped it back. In auto grow the
       // caret may reach the last row and the text never scrolls past its end.
       this.notes.set_auto_grow(10, 10);
+      // Reopen at the caret the note was left at.
+      this.restoreCaret();
       // Save once typing pauses, and when the editor loses the keyboard or
       // closes (switching tabs, hiding, reloading).
       this.notes.on("change", (_e, cx) => {
+        this.rememberCaret();
         this.tokenizeImages();
         this.pendingSave?.cancel();
         this.pendingSave = cx.timer.after(400, () => this.saveNote());
@@ -629,15 +632,30 @@ export default class FloatSpace extends View {
     cleanImages([...doc.notes.map(note => note.text), this.notes.value()]);
   }
 
+  // The caret per note lives in the notes memory, which outlives this copy.
+  rememberCaret() {
+    if (!this.noteId) return;
+    const memory = notesMemory();
+    memory.carets ??= {};
+    memory.carets[this.noteId] = { range: this.notes.selected_range(), text: this.notes.value() };
+  }
+
+  restoreCaret() {
+    const range = savedCaret(notesMemory().carets, this.noteId, this.notes.value());
+    if (range) this.notes.set_selected_range(range);
+  }
+
   followNote(cx) {
     const memory = notesMemory();
     if (!memory.doc) return;
     const note = activeNote(memory.doc);
     if (note.id !== this.noteId) {
       if (this.pendingSave) this.saveNote();
+      this.rememberCaret();
       this.noteId = note.id;
       this.shownText = note.text;
       this.notes.set_value(noteContent(note.text));
+      this.restoreCaret();
     } else if (!this.pendingSave && note.text !== this.shownText) {
       this.shownText = note.text;
       this.notes.set_value(noteContent(note.text));
@@ -652,6 +670,7 @@ export default class FloatSpace extends View {
     this.closed = true;
     if (this.toast) closeOverlay(this.toast);
     if (this.role === "notes") {
+      this.rememberCaret();
       windowShared().notesFocused = false;
       showFocus(false);
       // The write starts here and lands even when this copy is stopped.
