@@ -70,7 +70,8 @@ class InstallerTests(unittest.TestCase):
 
     def test_failure_saving_keys_restores_both_mods_and_original_keys(self):
         with tempfile.TemporaryDirectory() as directory:
-            app = Path(directory)
+            # The installer resolves its folder; macOS temp folders are symlinks.
+            app = Path(directory).resolve()
             original = '{"global":{"ctrl-shift-t":"tab.new"}}'
             (app / "keys.json").write_text(original)
             self.run_install(app)
