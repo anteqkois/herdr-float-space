@@ -1,5 +1,27 @@
 # Validation
 
+## Pasting images on macOS, 2026-12-23
+
+Checked on macOS 26 (Apple silicon laptop, load average 16 to 25) with Herdr
+app 0.1.21 and core 0.1.23, in a second Herdr window with its own app home
+and core session. Key presses were real key events posted to that process
+only. All 117 Node tests, the installer tests and
+`herdr-app check mods/float-space` pass.
+
+| Check | Result |
+| --- | --- |
+| Cmd+V with a 1920 × 1080 image, reading it through AppleScript's `clipboard info` and `«class PNGf»` | 4.8 s until the file name showed; six presses in a row took 11 s |
+| The same read through `NSPasteboard` | 0.23 s from the paste event to the file name |
+| Hiding the window before the image was saved, with the paste run by the editor | File saved, note unchanged, no error shown |
+| The same with the paste in a copy of its own (its read held back 4 s) | The path was in `notes.json` at the caret, and a token on reopening |
+| Backspace after the image, Delete before it, Cmd+Z | Each key removed the whole path; undo brought the token back |
+| Text typed right after the image, then hiding and reopening Notes, then Backspace after the image | Still one token, removed whole |
+| Cmd+A, Cmd+C in the note | Plain text with the image's absolute path |
+| An images folder that can't be written | Error toast, note unchanged |
+
+Not checked: a click on an image in a note, pasting on Linux with this
+change, and a copied file with real input (only in the Node test).
+
 ## Close shortcut routing, 2026-11-11
 
 Checked on Linux with Herdr app 0.1.15 and core 0.1.20. All 105 Node tests,

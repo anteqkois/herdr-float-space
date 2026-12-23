@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Pasting an image into a note works on macOS too, with nothing to install.
+  A paste is no longer lost when the window hides or Notes closes before the
+  image is saved, on Linux as well. A pasted image followed directly by typed
+  text stays one unit after reopening the note, so Backspace never leaves
+  part of its path. Ctrl+click (or Cmd+click) opens the image with macOS's
+  own `open`.
+
 - The status-bar button takes `"bare": true` in its props to leave out the
   old status bar's top border, for a row in Herdr 0.1.19's look.
 

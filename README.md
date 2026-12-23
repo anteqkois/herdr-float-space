@@ -59,6 +59,13 @@ again and you're back where you were. Your layout stays as it is.
   **Ctrl+Tab** / **Ctrl+Shift+Tab** reaches any note. The shown note's tab
   keeps the chevron for the list, where the same row goes back to one
   Notes tab. **Ctrl+Shift+N** opens the note shown last.
+- **Images in notes**: pasting an image from the clipboard saves it under
+  `~/.config/herdr-app/data/float-space/images` and puts its file name at
+  the caret, underlined. One Backspace removes it whole, and copying the note
+  gives the file's full path as plain text. An image no note mentions is
+  deleted after a week. Linux needs `wl-paste` (Wayland) or `xclip` (X11);
+  macOS needs nothing extra. A file copied in Finder is not pasted as an
+  image.
 - **Note colors**: the dot on a note's row shows its colors, sticky-note
   style: white, black, red, orange, yellow, green, blue or pink, or
   **Theme** (the first, a ring) to follow Herdr's theme again. ←/→ and Enter
@@ -86,7 +93,8 @@ again and you're back where you were. Your layout stays as it is.
 
 Requires Herdr desktop **0.1.14 or newer** and `hc`: this version reports
 keyboard focus in floating terminals. Earlier builds were tested on Linux
-with Herdr 0.1.11 and core 0.1.16; macOS and Windows have not been tested.
+with Herdr 0.1.11 and core 0.1.16. On macOS only pasting images into Notes
+has been checked (Herdr 0.1.21, core 0.1.23); Windows has not been tested.
 
 Float Space runs `hc` to start, list and end its own shells, and keeps Notes
 as plaintext in its own file, `~/.config/herdr-app/data/float-space/notes.json`.

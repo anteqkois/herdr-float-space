@@ -55,10 +55,11 @@ export function imageToken(path) {
 }
 
 // The editor content for a note's text: each path of an image pasted into
-// `dir` becomes a token again. Ranges are UTF-16 offsets, as in JS strings.
+// `dir` becomes a token again, whatever was typed right after it. Ranges are
+// UTF-16 offsets, as in JS strings.
 export function imageContent(text, dir) {
   const escaped = dir.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const pattern = new RegExp(`${escaped}/paste-\\d{8}-\\d{6}-\\d{3}-[0-9a-z]{4}\\.(?:png|jpg|webp|gif|bmp)(?![\\w.-])`, "g");
+  const pattern = new RegExp(`${escaped}/paste-\\d{8}-\\d{6}-\\d{3}-[0-9a-z]{4}\\.(?:png|jpg|webp|gif|bmp)`, "g");
   const tokens = [];
   for (const match of text.matchAll(pattern)) {
     if (imageTime(match[0].slice(dir.length + 1)) === null) continue;
@@ -66,6 +67,36 @@ export function imageContent(text, dir) {
   }
   return { text, tokens };
 }
+
+// A note's text with a pasted image's path put in where the caret was when
+// the paste began, or at the end when the text has changed since.
+export function insertPath(text, path, at) {
+  const { start, end } = at && at.text === text ? at.range : { start: text.length, end: text.length };
+  return text.slice(0, start) + path + text.slice(end);
+}
+
+// Saves the clipboard's image on macOS as DIR/BASE.png or .jpg and prints that
+// path; prints nothing when there is no image. Run by
+// `osascript -l JavaScript -e`. It reads one type the clipboard really holds:
+// AppleScript's `clipboard info` converts the image to every type macOS knows
+// first, which takes seconds. A copied file is no image: its icon would be.
+export const MAC_CLIPBOARD = `function run([dir, base]) {
+  ObjC.import("AppKit");
+  const clipboard = $.NSPasteboard.generalPasteboard;
+  const types = ObjC.deepUnwrap(clipboard.types) || [];
+  if (types.includes("public.file-url")) return "";
+  const type = ["public.png", "public.jpeg", "public.tiff"].find(name => types.includes(name));
+  if (!type) return "";
+  let image = clipboard.dataForType(type);
+  if (type === "public.tiff" && !image.isNil()) {
+    image = $.NSBitmapImageRep.imageRepWithData(image).representationUsingTypeProperties($.NSBitmapImageFileTypePNG, $());
+  }
+  if (image.isNil()) throw new Error("The clipboard image is empty");
+  const path = dir + "/" + base + (type === "public.jpeg" ? ".jpg" : ".png");
+  $.NSFileManager.defaultManager.createDirectoryAtPathWithIntermediateDirectoriesAttributesError(dir, true, $(), null);
+  if (!image.writeToFileAtomically(path, true)) throw new Error("Could not write " + path);
+  return path;
+}`;
 
 // The pasted images to delete: older than maxAge and named in no note. A note
 // keeps an image while its file name appears anywhere in the note's text.

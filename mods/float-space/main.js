@@ -4,7 +4,7 @@ import { appHome, home, hc, exec, checking, focused, spaces, panes, terminals, s
 import { STATE_KEY, DEFAULT_SIZE, MIN_SIZE, MAX_SIZE, PRESETS, sameSize, readState, ownedTerminals, tabName, tabProgram, liveStatus, agentAlerts, unseenFinishes, tabStatus, startFolder } from "./model.js";
 import { MAX_NOTES, NOTE_COLORS, notesPath, parseNotes, serializeNotes, firstNotes, adoptLegacy, activeNote, nextNoteName, addNote, renameNote, removeNote, selectNote, setNoteText, setNoteColor, noteColor } from "./notes.js";
 import { FloatController } from "./controller.js";
-import { imagesDir, pickImageType, imageName, staleImages, imageToken, imageContent } from "./images.js";
+import { imagesDir, pickImageType, imageName, staleImages, imageToken, imageContent, insertPath, MAC_CLIPBOARD } from "./images.js";
 
 const WINDOW = "__herdr_float_space_window_v1";
 const FOCUS_KEY = "float-space.focus.v1";
@@ -163,6 +163,7 @@ function clipboard(args) {
 // Saves the clipboard's image under the mod's data folder and gives its
 // absolute path; null when the clipboard holds no image.
 async function pasteImage() {
+  if (app()?.platform === "macos") return pasteMacImage();
   const listed = await clipboard(["list"]);
   if (listed.code !== 0) throw new Error(listed.stderr.trim() || "Could not read the clipboard");
   const kind = pickImageType(listed.stdout);
@@ -174,6 +175,39 @@ async function pasteImage() {
   return path;
 }
 
+// The same on macOS, in one call of the system's own osascript.
+async function pasteMacImage() {
+  const base = imageName(new Date(), "png").slice(0, -".png".length);
+  const saved = await exec("osascript", ["-l", "JavaScript", "-e", MAC_CLIPBOARD, imagesDir(appHome()), base]);
+  if (saved.code !== 0) throw new Error(`Could not save the image: ${saved.stderr.trim() || `exit ${saved.code}`}`);
+  return saved.stdout.trim() || null;
+}
+
+// Pastes the clipboard's image into a note, from a copy of its own as
+// commands run: reading a large image can take seconds, and a task of the
+// editor's stops when Notes hides or remounts meanwhile. The image then goes
+// into the saved note, where the caret was.
+async function executePaste(noteId, owner) {
+  const editor = () => {
+    const shown = notesMemory().editor;
+    return shown?.noteId === noteId ? shown : null;
+  };
+  try {
+    const at = editor()?.caret() ?? null;
+    const path = await pasteImage();
+    if (!path) return;
+    if (editor()) editor().insertImage(path);
+    else await changeNotes(doc => {
+      const note = doc.notes.find(item => item.id === noteId);
+      return note ? setNoteText(doc, noteId, insertPath(note.text, path, at)) : doc;
+    });
+  } catch (error) {
+    notify({ title: "Float Space", body: String(error?.message ?? error), level: "error" });
+  } finally {
+    closeOverlay(owner);
+  }
+}
+
 // A note's text for its editor, with pasted images' paths as tokens.
 function noteContent(text) {
   return imageContent(text, imagesDir(appHome()));
@@ -182,7 +216,7 @@ function noteContent(text) {
 // Opens a file the way Herdr opens a terminal's file link, without waiting
 // for the program that shows it.
 async function openFile(path) {
-  const opener = process.platform === "darwin" ? "open" : "xdg-open";
+  const opener = app()?.platform === "macos" ? "open" : "xdg-open";
   const result = await exec("sh", ["-c", `[ -e "$1" ] || { echo "$1 no longer exists" >&2; exit 1; }
 ${opener} "$1" >/dev/null 2>&1 &`, "float-space-open", path]);
   if (result.code !== 0) throw new Error(result.stderr.trim() || `Could not open ${path}`);
@@ -414,6 +448,8 @@ export default class FloatSpace extends View {
     if (this.role === "run") {
       const owner = this.copyProps.overlay;
       cx.spawn(cx => executeCommand(this.copyProps.command ?? "toggle", owner, cx, this.copyProps.shortcut));
+    } else if (this.role === "paste") {
+      cx.spawn(() => executePaste(this.copyProps.note, this.copyProps.overlay));
     } else if (this.role === "alert") {
       const { overlay, address, title, level } = this.copyProps;
       const command = `alert-${overlay}`;
@@ -472,6 +508,7 @@ export default class FloatSpace extends View {
       // The note this editor holds, and its text as last shown or saved.
       this.noteId = note?.id ?? null;
       this.shownText = note?.text ?? "";
+      memory.editor = this;
       memory.focus = false;
       this.notes = TextareaState.new({ value: this.shownText, placeholder: "Notes shared across your spaces…" });
       const content = noteContent(this.shownText);
@@ -492,18 +529,10 @@ export default class FloatSpace extends View {
       });
       // A paste with no text: the clipboard may hold an image. Its file's
       // path goes where the caret is, in the note the paste was made in.
-      this.notes.on("paste_other", (_e, cx) => {
-        const id = this.noteId;
-        cx.spawn(async () => {
-          try {
-            const path = await pasteImage();
-            if (!path || this.closed || this.noteId !== id) return;
-            this.notes.replace_with_token(imageToken(path));
-            this.saveNote();
-          } catch (error) {
-            notify({ title: "Float Space", body: String(error?.message ?? error), level: "error" });
-          }
-        });
+      this.notes.on("paste_other", () => {
+        if (!this.noteId) return;
+        openOverlay({ mod: "float-space", kind: "window", frame: "none", width: 2, height: 2,
+          at: { x: 0, y: 0 }, props: { role: "paste", note: this.noteId } });
       });
       this.notes.on("focus", () => { windowShared().notesFocused = true; showFocus(Boolean(app()?.active)); });
       this.notes.on("blur", () => {
@@ -595,6 +624,16 @@ export default class FloatSpace extends View {
     return state.page === "terminal" && state.active !== null && now?.pane === null && now.terminal === state.active;
   }
 
+  // Where a paste goes, for a paste that ends after this editor closed.
+  caret() {
+    return { range: this.notes.selected_range(), text: this.notes.value() };
+  }
+
+  insertImage(path) {
+    this.notes.replace_with_token(imageToken(path));
+    this.saveNote();
+  }
+
   saveNote() {
     this.pendingSave?.cancel();
     this.pendingSave = null;
@@ -652,6 +691,7 @@ export default class FloatSpace extends View {
     this.closed = true;
     if (this.toast) closeOverlay(this.toast);
     if (this.role === "notes") {
+      if (notesMemory().editor === this) notesMemory().editor = null;
       windowShared().notesFocused = false;
       showFocus(false);
       // The write starts here and lands even when this copy is stopped.

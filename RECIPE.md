@@ -69,6 +69,9 @@ their programs still running, returning the keyboard to the pane underneath.
   (contrast 1.3 and 1.18). The
   Notes tab shows the color as an 8px square with 2px corners before the
   chevron. The header and the window border keep the theme's colors.
+- **A pasted image** in a note: its file name, underlined, as one inline
+  token whose text is the file's absolute path. Selected, it draws the
+  selection color itself, since a token covers the editor's.
 - **Window size**, a 300px popup on `popover` opened under its button, 14px
   padding, 10px gaps, 12px type:
   - "Window size" in medium weight.
@@ -245,6 +248,10 @@ their programs still running, returning the keyboard to the pane underneath.
     started the reveal and it is still waiting for core; closing it also
     dismisses the toast. This keeps an existing toast usable after hiding
     Float Space.
+  - `"paste"` with a `note` id: an invisible 2px window that saves the
+    clipboard's image and puts its path into that note, then closes: at the
+    caret of the open editor, or in the saved note when Notes closed
+    meanwhile.
   - `"edge"` with a `side` (`left`, `right`, `bottom`): the border beside and
     under the body.
   - `"notes"`: Notes. `"notes-menu"`: the notes menu. `"size"`: the size
@@ -285,6 +292,9 @@ their programs still running, returning the keyboard to the pane underneath.
 - **Programs**: `hc run --bg --keep --no-parent --cwd <focused terminal, else space folder, else home> --json`,
   `hc ls --json`, `hc kill <address>`, always with the labels
   `herdr.mod=float-space` and `herdr.float-space=<app home>`.
+- **Clipboard image**: on macOS one `osascript -l JavaScript` call that reads
+  `NSPasteboard`; on Linux `wl-paste` or `xclip`, once for the types and
+  once for the image.
 - **Saved state**: shared key `float-space.v1`, `{version: 2, tabs:
   [{address, title}], active, page: "terminal" | "notes", size:
   {width, height}, custom: {width, height} | null, sequence}`; `custom` is
@@ -320,6 +330,11 @@ their programs still running, returning the keyboard to the pane underneath.
   a remount or a hide, and hiding forgets the window before closing it.
   `close()` gets 250 ms: ask core there directly (`hc ls`, tens of ms). Work
   handed from `close()` to another copy is cancelled with it.
+- AppleScript's `clipboard info` and `the clipboard as «class PNGf»` first
+  convert an image to every type macOS knows: about 2 s of CPU each for a
+  1920 × 1080 image (2026-12-23). Ask `NSPasteboard` for its own types.
+- On macOS a mod's `process.platform` is `"macos"`, not Node's `"darwin"`;
+  `window()?.platform` gives the same names and is documented.
 - Every change of what the window shows (a tab, Notes, a new or closed
   terminal, a size) replaces the window: there is no call to swap the
   terminal in an open overlay, so Herdr rebuilds the terminal view and the
@@ -407,8 +422,8 @@ their programs still running, returning the keyboard to the pane underneath.
   paths, `mod: "float-space"` in the overlay specs, the `herdr.mod` label, the
   `float-space.v1` key, the two `globalThis` names and `keys.json`.
 - Requires Herdr 0.1.14 for floating-terminal focus; first built on 0.1.10,
-  core 0.1.15 and previously tested on 0.1.11 / 0.1.16, Linux. It runs `hc` and
-  local shells, keeps Notes as plaintext in `data/float-space/notes.json`,
+  core 0.1.15 and previously tested on 0.1.11 / 0.1.16, Linux. It runs `hc`,
+  local shells and the system's clipboard reader, keeps Notes as plaintext in `data/float-space/notes.json`,
   makes no network requests and reads no files outside the app.
 
 ## Done when
@@ -426,6 +441,9 @@ their programs still running, returning the keyboard to the pane underneath.
   notes can be added, switched, renamed and deleted from the menu; a sixth
   is refused. A Notes page left in `shared.json` by an earlier version shows
   as the note "Notes" and leaves `shared.json`.
+- An image pasted into a note shows as its file name; one Backspace removes
+  it, also after closing and reopening Notes. Hiding the window right after
+  the paste still leaves the image in the note.
 - Small, Normal and Large apply in one click and fit inside the app; the
   sliders change nothing until Apply. Custom brings back the last size
   applied with the sliders, also after a restart.
